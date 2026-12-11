@@ -1,0 +1,2342 @@
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swimlane Flow Studio — Diseñador de Procesos y Métricas</title>
+    
+    <!-- Librerías externas (HTTPS compatibles con GitHub Pages) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        /* Estilos base y tipografía */
+        * { box-sizing: border-box; }
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f1f5f9;
+            color: #0f172a;
+            overflow: hidden;
+        }
+
+        #app {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* Barra Superior */
+        #topbar {
+            height: 54px;
+            background: #0f172a;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 14px;
+            border-bottom: 1px solid #1e293b;
+            z-index: 50;
+            gap: 8px;
+            overflow-x: auto;
+        }
+        .topbar-left, .topbar-right {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-ui {
+            padding: 6px 10px;
+            border-radius: 7px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+            border: none;
+        }
+        .btn-ui:hover { filter: brightness(1.1); transform: translateY(-0.5px); }
+        .btn-ui:active { transform: translateY(0); }
+
+        /* Contenedor Principal */
+        #main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Barra Lateral */
+        #sidebar {
+            width: 280px;
+            min-width: 280px;
+            background: #ffffff;
+            border-right: 1px solid #cbd5e1;
+            display: flex;
+            flex-direction: column;
+            z-index: 30;
+            box-shadow: 2px 0 10px rgba(15, 23, 42, 0.04);
+        }
+
+        .symbol {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 8px 4px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #334155;
+            cursor: grab;
+            text-align: center;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+        .symbol:hover {
+            background: #eef2ff;
+            border-color: #6366f1;
+            color: #3730a3;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(99, 102, 241, 0.15);
+        }
+        .symbol:active { cursor: grabbing; }
+        .symbol svg { width: 34px; height: 24px; }
+
+        /* Lienzo y Espacio de Trabajo */
+        #workspace {
+            flex: 1;
+            overflow: auto;
+            position: relative;
+            background-color: #f8fafc;
+            background-image: radial-gradient(#cbd5e1 1.15px, transparent 1.15px);
+            background-size: 20px 20px;
+        }
+
+        /* Barra Flotante Estilo Miro */
+        #floating-tools {
+            position: fixed;
+            top: 66px;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-left: 140px;
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(8px);
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 5px 10px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+            z-index: 40;
+        }
+        .tool-pill {
+            padding: 5px 9px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            border: 1px solid transparent;
+            background: transparent;
+            white-space: nowrap;
+        }
+        .tool-pill:hover { background: #f1f5f9; color: #0f172a; }
+        .tool-pill.active { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
+
+        /* Menú Contextual Flotante */
+        #node-context-bar {
+            position: fixed;
+            display: none;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 5px 8px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+            z-index: 45;
+            align-items: center;
+            gap: 6px;
+        }
+        .color-dot {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid rgba(0,0,0,0.15);
+            transition: transform 0.1s;
+        }
+        .color-dot:hover { transform: scale(1.2); }
+
+        /* Canvas */
+        #canvas-wrapper {
+            min-width: 2400px;
+            min-height: 1350px;
+            position: relative;
+            transform-origin: 0 0;
+        }
+        #canvas {
+            width: 2400px;
+            height: 1350px;
+            position: relative;
+        }
+
+        #svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 15;
+        }
+        #svg .conn-hit {
+            pointer-events: stroke;
+            cursor: pointer;
+        }
+        #svg .conn-label-group {
+            pointer-events: all;
+            cursor: pointer;
+        }
+
+        /* Nodos */
+        .vsm-node {
+            position: absolute;
+            user-select: none;
+            cursor: move;
+            transition: box-shadow 0.12s ease;
+        }
+        .vsm-node.selected {
+            outline: 2.5px solid #4f46e5;
+            outline-offset: 2px;
+            box-shadow: 0 8px 20px rgba(79, 70, 229, 0.22);
+        }
+
+        /* Swimlane (Carril Visio con tarjeta resumen opcional) */
+        .node-swimlane {
+            border: 1.5px solid #94a3b8;
+            border-radius: 8px;
+            display: flex;
+            overflow: hidden;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5);
+        }
+        .swimlane-header {
+            width: 165px;
+            min-width: 165px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 8px;
+            border-right: 1.5px solid rgba(15, 23, 42, 0.18);
+            text-align: center;
+            font-weight: 800;
+            font-size: 12.5px;
+            line-height: 1.25;
+            gap: 8px;
+        }
+        .lane-kpi-card {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid rgba(15, 23, 42, 0.25);
+            border-radius: 5px;
+            width: 100%;
+            font-size: 9.5px;
+            font-weight: 600;
+            color: #0f172a;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+        .lane-kpi-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 2px 6px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .lane-kpi-row:last-child { border-bottom: none; }
+        .swimlane-body {
+            flex: 1;
+            position: relative;
+        }
+
+        /* Fase Vertical (Phase Column) */
+        .node-phase {
+            border: 1.5px dashed #64748b;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            pointer-events: auto;
+        }
+        .phase-header {
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 12px;
+            border-bottom: 1.5px dashed #64748b;
+        }
+
+        /* Rombo de Decisión */
+        .decision-shape {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .decision-shape svg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+        .decision-text {
+            position: relative;
+            z-index: 2;
+            font-size: 11px;
+            font-weight: 700;
+            text-align: center;
+            padding: 0 22px;
+            line-height: 1.2;
+        }
+
+        /* Paralelogramo (Paso de Flujo) */
+        .parallelogram-box {
+            width: 100%;
+            height: 100%;
+            transform: skewX(-12deg);
+            border: 2px solid #1e3a8a;
+            border-radius: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 6px 12px;
+            box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
+        }
+        .parallelogram-inner {
+            transform: skewX(12deg);
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.25;
+        }
+
+        /* Tarjeta de Métricas debajo de la actividad */
+        .vsm-databox {
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            border: 1.5px solid #334155;
+            border-radius: 4px;
+            font-size: 9.5px;
+            min-width: 136px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            overflow: hidden;
+            pointer-events: none;
+        }
+        .vsm-databox-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 2px 6px;
+            border-bottom: 1px solid #cbd5e1;
+            gap: 8px;
+        }
+        .vsm-databox-row:last-child { border-bottom: none; }
+
+        /* Nota Adhesiva (Miro Sticky Note) */
+        .sticky-note {
+            width: 100%;
+            height: 100%;
+            padding: 10px 12px;
+            border-radius: 3px 3px 16px 3px;
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
+            border: 1px solid rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            font-size: 11.5px;
+            line-height: 1.35;
+        }
+
+        /* Puertos de Conexión */
+        .port {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            background: #4f46e5;
+            border: 2px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+            opacity: 0;
+            transition: opacity 0.15s, transform 0.15s;
+            z-index: 30;
+            cursor: crosshair;
+        }
+        .vsm-node:hover .port,
+        .vsm-node.selected .port,
+        body.connecting-mode .port {
+            opacity: 1;
+        }
+        .port:hover { transform: scale(1.35); background: #f59e0b; }
+        .port-top { top: -6px; left: 50%; margin-left: -6px; }
+        .port-right { right: -6px; top: 50%; margin-top: -6px; }
+        .port-bottom { bottom: -6px; left: 50%; margin-left: -6px; }
+        .port-left { left: -6px; top: 50%; margin-top: -6px; }
+
+        /* Manija de Redimensionado */
+        .resize-handle {
+            position: absolute;
+            right: -5px;
+            bottom: -5px;
+            width: 12px;
+            height: 12px;
+            background: #ffffff;
+            border: 2px solid #4f46e5;
+            border-radius: 2px;
+            cursor: nwse-resize;
+            opacity: 0;
+            z-index: 31;
+        }
+        .vsm-node:hover .resize-handle,
+        .vsm-node.selected .resize-handle {
+            opacity: 1;
+        }
+
+        /* Guías Inteligentes */
+        .guide-line {
+            position: absolute;
+            background: #ef4444;
+            pointer-events: none;
+            z-index: 35;
+            display: none;
+        }
+        #guide-v { width: 1px; top: 0; bottom: 0; }
+        #guide-h { height: 1px; left: 0; right: 0; }
+
+        @media print {
+            #topbar, #sidebar, #floating-tools, #node-context-bar { display: none !important; }
+            #workspace { overflow: visible !important; }
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <!-- BARRA SUPERIOR -->
+    <header id="topbar">
+        <div class="topbar-left">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-black text-xs tracking-tighter shadow">SL</div>
+                <div class="title-box">
+                    <div style="font-weight: 900; font-size: 16px; line-height: 1.15;">Swimlane Flow Studio</div>
+                    <div style="font-size: 10px; color: #94a3b8;">© 2026 Máximo Hernández • Process &amp; Metrics Designer</div>
+                </div>
+            </div>
+            
+            <div style="width: 1px; height: 24px; background: #334155; margin: 0 4px;"></div>
+            
+            <!-- Selector As-Is vs To-Be -->
+            <div style="display:flex; background: #1e293b; padding: 3px; border-radius: 8px; gap: 3px;">
+                <button id="btn-actual" class="btn-ui" style="background: #4f46e5; color: white;" onclick="switchState('actual')">As-Is (Actual)</button>
+                <button id="btn-futuro" class="btn-ui" style="background: transparent; color: #94a3b8;" onclick="switchState('futuro')">To-Be (Propuesto)</button>
+            </div>
+            
+            <div style="width: 1px; height: 24px; background: #334155; margin: 0 4px;"></div>
+            
+            <button id="undo" class="btn-ui" style="background: #1e293b; border: 1px solid #334155; color: #e2e8f0;" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
+            <button id="redo" class="btn-ui" style="background: #1e293b; border: 1px solid #334155; color: #e2e8f0;" title="Rehacer (Ctrl+Y)">Rehacer ↷</button>
+        </div>
+
+        <div class="topbar-right">
+            <button id="btn-template" class="btn-ui" style="background: #7c3aed; color: white;" title="Cargar plantilla de Precios Postventa">📋 Plantilla Postventa</button>
+            <button id="btn-layout" class="btn-ui" style="background: #f59e0b; color: #0f172a;" title="Alinear carriles automáticamente">✨ Ordenar Carriles</button>
+            
+            <label class="btn-ui" style="background: #2563eb; color: white; cursor: pointer;" title="Importar tabla de pasos desde Excel">📊 Excel
+                <input id="excel" type="file" accept=".xlsx,.xls,.csv" class="hidden">
+            </label>
+            <button id="save" class="btn-ui" style="background: #059669; color: white;">💾 Exportar JSON</button>
+            <label class="btn-ui" style="background: #4f46e5; color: white; cursor: pointer;">📂 Importar
+                <input id="json" type="file" accept=".json" class="hidden">
+            </label>
+            <button id="pdf" class="btn-ui" style="background: #dc2626; color: white;">📄 PDF</button>
+            <button id="clear" class="btn-ui" style="background: #334155; color: white; font-weight: normal;">Limpiar</button>
+            <span id="save-state" style="font-size: 10px; color: #34d399; margin-left: 4px; white-space: nowrap;">● Guardado</span>
+        </div>
+    </header>
+
+    <div id="main">
+        <!-- BARRA LATERAL -->
+        <aside id="sidebar">
+            <!-- Buscador rápido -->
+            <div class="p-2.5 border-b bg-white">
+                <input id="shape-search" type="text" placeholder="🔍 Buscar carril, rombo, actividad..." class="w-full bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 focus:bg-white">
+            </div>
+
+            <!-- AUTOR / RESPONSABLE -->
+            <div id="signature-wrap" class="px-3 py-2 border-b bg-slate-100 flex items-center justify-between gap-2">
+                <label class="text-[11px] font-bold text-slate-700 whitespace-nowrap">Elaborado por:</label>
+                <input id="signature" class="w-full border border-slate-300 rounded px-2 py-1 text-xs bg-white outline-none focus:border-indigo-500" placeholder="Nombre / Puesto..." value="Analista de Precios Postventa">
+            </div>
+
+            <!-- PARÁMETROS DEL PROCESO Y SLA / TAKT -->
+            <details class="border-b bg-slate-50" open>
+                <summary class="px-3 py-2 text-xs font-bold text-slate-800 cursor-pointer select-none flex items-center justify-between">
+                    <span>⚡ Parámetros &amp; Meta SLA / Takt</span>
+                    <span id="sidebar-takt-badge" class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-extrabold text-[10px]">Meta: 11.2 min</span>
+                </summary>
+                <div class="px-3 pb-3 pt-1 space-y-1.5">
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="block text-[10px] font-semibold text-slate-600">Solicitudes / día
+                            <input id="demand" type="number" value="40" class="w-full border border-slate-300 rounded p-1 text-xs bg-white font-semibold">
+                        </label>
+                        <label class="block text-[10px] font-semibold text-slate-600">Horas / turno
+                            <input id="hours" type="number" value="8" step="0.1" class="w-full border border-slate-300 rounded p-1 text-xs bg-white font-semibold">
+                        </label>
+                        <label class="block text-[10px] font-semibold text-slate-600">Turnos activos
+                            <input id="shifts" type="number" value="1" class="w-full border border-slate-300 rounded p-1 text-xs bg-white font-semibold">
+                        </label>
+                        <label class="block text-[10px] font-semibold text-slate-600">Pausas / día (min)
+                            <input id="breaks" type="number" value="30" class="w-full border border-slate-300 rounded p-1 text-xs bg-white font-semibold">
+                        </label>
+                    </div>
+                    <div id="validation" class="mt-2 text-[10px] rounded-md p-1.5 bg-white border border-slate-200 text-slate-600">Sin alertas de capacidad.</div>
+                </div>
+            </details>
+
+            <!-- BIBLIOTECA DE ELEMENTOS SWIMLANE & BPMN -->
+            <div class="p-3 flex-1 overflow-auto space-y-3" id="shapes-catalog">
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <b class="text-[11px] uppercase tracking-wider text-indigo-700">Estructura Swimlane (Visio)</b>
+                        <span class="text-[9px] text-slate-400">Arrastra o clic</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div class="symbol" draggable="true" data-type="swimlane" data-label="carril horizontal swimlane departamento area">
+                            <svg viewBox="0 0 40 28"><rect x="2" y="3" width="36" height="22" rx="2" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2"/><line x1="12" y1="3" x2="12" y2="25" stroke="#4f46e5" stroke-width="2"/></svg>
+                            Carril Horizontal
+                        </div>
+                        <div class="symbol" draggable="true" data-type="phase" data-label="fase etapa columna vertical">
+                            <svg viewBox="0 0 40 28"><rect x="4" y="2" width="32" height="24" rx="2" fill="#f1f5f9" stroke="#475569" stroke-width="1.8" stroke-dasharray="3,2"/><line x1="4" y1="9" x2="36" y2="9" stroke="#475569" stroke-width="1.8"/></svg>
+                            Fase / Etapa
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <b class="text-[11px] uppercase tracking-wider text-slate-700 block mb-1.5">Diagrama de Flujo &amp; BPMN</b>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div class="symbol" draggable="true" data-type="start_end" data-label="inicio fin terminador evento">
+                            <svg viewBox="0 0 40 28"><rect x="4" y="6" width="32" height="16" rx="8" fill="#10b981" stroke="#065f46" stroke-width="2"/></svg>
+                            Inicio / Fin
+                        </div>
+                        <div class="symbol" draggable="true" data-type="process" data-label="actividad tarea proceso rectangulo">
+                            <svg viewBox="0 0 40 28"><rect x="3" y="4" width="34" height="20" rx="3" fill="#ffffff" stroke="#1e293b" stroke-width="2"/></svg>
+                            Actividad
+                        </div>
+                        <div class="symbol" draggable="true" data-type="io_process" data-label="paso flujo paralelogramo entrada salida">
+                            <svg viewBox="0 0 40 28"><polygon points="8,4 38,4 32,24 2,24" fill="#3b82f6" stroke="#1e3a8a" stroke-width="2"/></svg>
+                            Paso de Flujo
+                        </div>
+                        <div class="symbol" draggable="true" data-type="decision" data-label="decision rombo condicion si no compuerta">
+                            <svg viewBox="0 0 40 28"><polygon points="20,2 36,14 20,26 4,14" fill="#1e293b" stroke="#0f172a" stroke-width="2"/></svg>
+                            Decisión (Rombo)
+                        </div>
+                        <div class="symbol" draggable="true" data-type="subprocess" data-label="subproceso modulo predefinido">
+                            <svg viewBox="0 0 40 28"><rect x="3" y="4" width="34" height="20" rx="2" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/><line x1="8" y1="4" x2="8" y2="24" stroke="#1e293b" stroke-width="1.5"/><line x1="32" y1="4" x2="32" y2="24" stroke="#1e293b" stroke-width="1.5"/></svg>
+                            Subproceso
+                        </div>
+                        <div class="symbol" draggable="true" data-type="document" data-label="documento cotizacion formato archivo">
+                            <svg viewBox="0 0 40 28"><path d="M4,3 L36,3 L36,21 Q28,26 20,21 Q12,16 4,21 Z" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/></svg>
+                            Documento
+                        </div>
+                        <div class="symbol" draggable="true" data-type="database" data-label="sistema sap erp base datos catalogo">
+                            <svg viewBox="0 0 40 28"><ellipse cx="20" cy="7" rx="13" ry="4" fill="#e2e8f0" stroke="#334155" stroke-width="1.8"/><path d="M7,7 L7,21 A13,4 0 0,0 33,21 L33,7" fill="#f8fafc" stroke="#334155" stroke-width="1.8"/></svg>
+                            Sistema / SAP
+                        </div>
+                        <div class="symbol" draggable="true" data-type="delay" data-label="espera cola retraso cuello botella">
+                            <svg viewBox="0 0 40 28"><path d="M6,4 L22,4 A10,10 0 0,1 22,24 L6,24 Z" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/></svg>
+                            Espera / Cola
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <b class="text-[11px] uppercase tracking-wider text-amber-700 block mb-1.5">Colaboración &amp; Métricas (Miro)</b>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div class="symbol" draggable="true" data-type="sticky_note" data-label="nota adhesiva postit comentario alerta">
+                            <svg viewBox="0 0 40 28"><rect x="6" y="3" width="28" height="22" rx="2" fill="#fef08a" stroke="#eab308" stroke-width="2"/><line x1="10" y1="10" x2="28" y2="10" stroke="#a16207" stroke-width="1.5"/><line x1="10" y1="16" x2="22" y2="16" stroke="#a16207" stroke-width="1.5"/></svg>
+                            Nota Adhesiva
+                        </div>
+                        <div class="symbol" draggable="true" data-type="kaizen" data-label="mejora kaizen oportunidad automatizar">
+                            <svg viewBox="0 0 40 28"><polygon points="20,2 25,9 35,6 29,15 37,22 25,19 20,26 15,19 3,22 11,15 5,6 15,9" fill="#c4b5fd" stroke="#4c1d95" stroke-width="1.8"/></svg>
+                            Mejora / Kaizen
+                        </div>
+                        <div class="symbol" draggable="true" data-type="data_box" data-label="tarjeta metricas kpi tiempos ct va">
+                            <svg viewBox="0 0 40 28"><rect x="4" y="3" width="32" height="22" fill="#fff" stroke="#334155" stroke-width="2"/><line x1="4" y1="10" x2="36" y2="10" stroke="#334155" stroke-width="1.5"/><line x1="4" y1="17" x2="36" y2="17" stroke="#334155" stroke-width="1.5"/></svg>
+                            Tarjeta KPI
+                        </div>
+                        <div class="symbol" draggable="true" data-type="text_box" data-label="texto titulo etiqueta">
+                            <svg viewBox="0 0 30 28"><text x="15" y="21" font-family="sans-serif" font-weight="bold" font-size="20" text-anchor="middle">T</text></svg>
+                            Texto Libre
+                        </div>
+                    </div>
+                </div>
+
+                <hr>
+                <div>
+                    <b class="text-xs text-slate-800">Estilo de Conector</b>
+                    <div class="text-[10px] text-slate-500 mt-0.5 mb-1.5">Arrastra desde cualquier punto morado de una figura hacia otra.</div>
+                    <select id="conn-type" class="w-full border border-slate-300 rounded-lg p-1.5 text-xs bg-white font-medium mb-2">
+                        <option value="orthogonal">Conector Visio (Ortogonal 90°)</option>
+                        <option value="curved">Conector Miro (Curva Suave)</option>
+                        <option value="straight">Línea Directa (Recta)</option>
+                        <option value="dashed">Flujo de Datos / Sistema (Punteada)</option>
+                    </select>
+                </div>
+
+                <label class="block border-2 border-dashed border-slate-300 rounded-lg p-2.5 text-center cursor-pointer hover:bg-slate-50 transition">
+                    <div class="text-base">🖼️</div>
+                    <b class="text-[11px] text-slate-700">Insertar Imagen / Captura</b>
+                    <input id="image" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+                </label>
+            </div>
+        </aside>
+
+        <!-- ÁREA DE TRABAJO -->
+        <main id="workspace">
+            <!-- Barra Flotante Estilo Miro -->
+            <div id="floating-tools">
+                <button id="tool-select" class="tool-pill active" onclick="setTool('select')" title="Seleccionar y Mover (Esc)">↖ Seleccionar</button>
+                <button id="tool-connect" class="tool-pill" onclick="setTool('connect')" title="Conectar figuras">↗ Conectar</button>
+                <div class="h-4 w-[1px] bg-slate-300"></div>
+                <button class="tool-pill" onclick="quickAdd('swimlane')" title="Agregar Carril Horizontal">+ Carril</button>
+                <button class="tool-pill" onclick="quickAdd('io_process')" title="Agregar Paso de Flujo">+ Paso</button>
+                <button class="tool-pill" onclick="quickAdd('decision')" title="Agregar Rombo de Decisión">+ Decisión</button>
+                <button class="tool-pill" onclick="quickAdd('document')" title="Agregar Documento">+ Doc</button>
+                <button class="tool-pill" onclick="quickAdd('sticky_note')" title="Agregar Nota Adhesiva">+ Nota</button>
+                <div class="h-4 w-[1px] bg-slate-300"></div>
+                <button class="tool-pill" onclick="changeZoom(-0.1)" title="Alejar">−</button>
+                <span id="zoom-label" class="text-xs font-bold text-slate-700 w-10 text-center">100%</span>
+                <button class="tool-pill" onclick="changeZoom(0.1)" title="Acercar">+</button>
+                <button class="tool-pill" onclick="resetZoom()" title="Restablecer Zoom">1:1</button>
+            </div>
+
+            <!-- Barra Contextual Flotante al Seleccionar un Elemento -->
+            <div id="node-context-bar">
+                <div class="color-dot" style="background:#3b82f6" onclick="applyQuickColor('#3b82f6', '#ffffff')" title="Azul Actividad"></div>
+                <div class="color-dot" style="background:#c4b5fd" onclick="applyQuickColor('#c4b5fd', '#1e1b4b')" title="Morado Carril / Mejora"></div>
+                <div class="color-dot" style="background:#fecdd3" onclick="applyQuickColor('#fecdd3', '#881337')" title="Coral / Crítico"></div>
+                <div class="color-dot" style="background:#bbf7d0" onclick="applyQuickColor('#bbf7d0', '#064e3b')" title="Verde Aprobado"></div>
+                <div class="color-dot" style="background:#fef08a" onclick="applyQuickColor('#fef08a', '#713f12')" title="Amarillo Nota"></div>
+                <div class="color-dot" style="background:#1e293b" onclick="applyQuickColor('#1e293b', '#ffffff')" title="Oscuro Decisión"></div>
+                <div class="h-4 w-[1px] bg-slate-200 mx-0.5"></div>
+                <button class="tool-pill text-xs py-1 px-2" onclick="openSelectedModal()">✏️ Editar</button>
+                <button class="tool-pill text-xs py-1 px-2" onclick="duplicateSelected()">📋 Duplicar</button>
+                <button id="btn-lane-up" class="tool-pill text-xs py-1 px-1.5 hidden" onclick="moveLaneOrder(-1)" title="Subir Carril">↑</button>
+                <button id="btn-lane-down" class="tool-pill text-xs py-1 px-1.5 hidden" onclick="moveLaneOrder(1)" title="Bajar Carril">↓</button>
+                <button class="tool-pill text-xs py-1 px-2 text-red-600" onclick="deleteSelected()">🗑️</button>
+            </div>
+
+            <div id="export" class="bg-transparent" style="position: relative; width: 100%;">
+                <!-- SECCIÓN 1: LIENZO SWIMLANE -->
+                <div id="canvas-wrapper">
+                    <div id="canvas">
+                        <div id="guide-v" class="guide-line"></div>
+                        <div id="guide-h" class="guide-line"></div>
+                        <svg id="svg">
+                            <defs>
+                                <marker id="arrow-black" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,1.5 L0,10.5 L10,6 z" fill="#1e293b"/></marker>
+                                <marker id="arrow-sel-fill" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,1.5 L0,10.5 L10,6 z" fill="#4f46e5"/></marker>
+                                <marker id="arrow-green" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,1.5 L0,10.5 L10,6 z" fill="#059669"/></marker>
+                                <marker id="arrow-red" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,1.5 L0,10.5 L10,6 z" fill="#dc2626"/></marker>
+                            </defs>
+                            <g id="svg-connections"></g>
+                            <path id="temp-wire" d="" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-dasharray="5,5" style="display:none;"/>
+                        </svg>
+                        <div id="nodes-layer"></div>
+                    </div>
+                </div>
+
+                <!-- SALTO DE PÁGINA PARA PDF -->
+                <div class="html2pdf__page-break"></div>
+                
+                <!-- SECCIÓN 2: TABLERO DE MÉTRICAS Y ANALÍTICA DEL PROCESO -->
+                <div id="analysis" class="border-t-2 border-slate-300 p-8 bg-slate-50" style="width: 100%; min-height: 760px;">
+                    <div class="max-w-[1800px] mx-auto grid grid-cols-1 xl:grid-cols-4 gap-6">
+                        
+                        <div class="border-2 border-slate-900 rounded-xl overflow-hidden flex flex-col bg-white shadow-lg xl:col-span-2">
+                            <div id="table-title" class="bg-slate-900 text-white text-center font-black py-3.5 text-2xl uppercase tracking-wider border-b-2 border-slate-900">
+                                MÉTRICAS DEL PROCESO — AS-IS (ACTUAL)
+                            </div>
+                            <table class="w-full text-left border-collapse flex-1 bg-white">
+                                <thead>
+                                    <tr class="bg-slate-800 text-white">
+                                        <th class="p-3 border-r border-slate-600 text-center text-base font-bold w-1/2">Indicador del Flujo</th>
+                                        <th class="p-3 text-center text-base font-bold w-1/2">Resultado Calculado</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Meta SLA / Takt Time</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-slate-50 font-bold" id="tbl-takt">—</td></tr>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Tiempo Activo (VA)</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-white font-bold" id="tbl-va">—</td></tr>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Backlog / Cola en Espera</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-slate-50 font-bold" id="tbl-inv">—</td></tr>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Lead Time Punta a Punta</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-white font-bold" id="tbl-lead">—</td></tr>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Cuello de Botella</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-slate-50 font-extrabold text-red-600" id="tbl-bot">—</td></tr>
+                                    <tr><td class="bg-slate-900 text-white p-3 border-t border-r border-slate-700 font-bold text-right text-base pr-6">Eficiencia del Proceso (PCE)</td><td class="p-3 border-t border-slate-200 text-center text-lg bg-white font-black text-emerald-600" id="tbl-pce">—</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="bg-white border border-slate-300 rounded-xl p-5 shadow-sm xl:col-span-1 flex flex-col">
+                            <b class="text-sm border-b pb-2 mb-2 text-slate-800">Carga de Tiempo por Carril (Área)</b>
+                            <div class="chart flex-1 min-h-[240px]"><canvas id="c2"></canvas></div>
+                        </div>
+                        <div class="bg-white border border-slate-300 rounded-xl p-5 shadow-sm xl:col-span-1 flex flex-col">
+                            <b class="text-sm border-b pb-2 mb-2 text-slate-800">Tiempo por Actividad vs. Meta SLA</b>
+                            <div class="chart flex-1 min-h-[240px]"><canvas id="c3"></canvas></div>
+                        </div>
+                        
+                        <div class="bg-white border border-slate-300 rounded-xl p-5 shadow-sm xl:col-span-4 flex flex-col">
+                            <b class="text-sm border-b pb-2 mb-2 text-slate-800">Desglose por Actividad: Valor Agregado (VA) vs. Espera / Retrabajo (NVA)</b>
+                            <div class="chart" style="height: 320px;"><canvas id="c4"></canvas></div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL DE PROPIEDADES -->
+<div id="modal" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-auto border border-slate-200">
+        <div class="flex justify-between items-center p-4 border-b bg-slate-50">
+            <div>
+                <b class="text-base text-slate-900">Editar Propiedades</b>
+                <div id="mtype" class="text-xs text-slate-500"></div>
+            </div>
+            <button type="button" id="mclose" class="w-8 h-8 rounded-full hover:bg-slate-200 text-slate-500 hover:text-black font-bold">✕</button>
+        </div>
+        <div id="mbody" class="p-5 space-y-3"></div>
+        <div class="p-4 border-t flex justify-between bg-slate-50">
+            <button type="button" id="mdelete" class="text-red-600 text-sm font-bold hover:underline">🗑️ Eliminar</button>
+            <div class="flex gap-2">
+                <button type="button" id="mcancel" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-200">Cancelar</button>
+                <button type="button" id="msave" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-bold shadow">Guardar Cambios</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL DE MENSAJE / CONFIRMACIÓN PERSONALIZADO (SIN ALERT/CONFIRM NATIVO) -->
+<div id="dialog-modal" class="fixed inset-0 z-[2500] hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+        <div class="p-4 border-b bg-slate-50 flex justify-between items-center">
+            <b id="dialog-title" class="text-base text-slate-900">Aviso</b>
+            <button type="button" id="dialog-x" class="w-7 h-7 rounded-full hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+        </div>
+        <div class="p-5 space-y-3">
+            <p id="dialog-msg" class="text-sm text-slate-700"></p>
+            <input id="dialog-input" type="text" class="hidden w-full border border-slate-300 rounded-lg p-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+        <div class="p-3.5 border-t bg-slate-50 flex justify-end gap-2">
+            <button type="button" id="dialog-cancel" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-200">Cancelar</button>
+            <button type="button" id="dialog-ok" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-lg text-sm font-bold shadow">Aceptar</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// ============================================================================
+// SISTEMA DE DIÁLOGOS PERSONALIZADOS (REEMPLAZA ALERT / CONFIRM / PROMPT)
+// ============================================================================
+function showAppDialog({ title = 'Aviso', message = '', mode = 'alert', defaultValue = '' }) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('dialog-modal');
+        const titleEl = document.getElementById('dialog-title');
+        const msgEl = document.getElementById('dialog-msg');
+        const inputEl = document.getElementById('dialog-input');
+        const btnCancel = document.getElementById('dialog-cancel');
+        const btnOk = document.getElementById('dialog-ok');
+        const btnX = document.getElementById('dialog-x');
+
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+
+        if (mode === 'prompt') {
+            inputEl.classList.remove('hidden');
+            inputEl.value = defaultValue;
+            btnCancel.classList.remove('hidden');
+        } else if (mode === 'confirm') {
+            inputEl.classList.add('hidden');
+            btnCancel.classList.remove('hidden');
+        } else {
+            inputEl.classList.add('hidden');
+            btnCancel.classList.add('hidden');
+        }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        if (mode === 'prompt') setTimeout(() => inputEl.focus(), 30);
+
+        const cleanup = (val) => {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            btnOk.onclick = null;
+            btnCancel.onclick = null;
+            btnX.onclick = null;
+            inputEl.onkeydown = null;
+            resolve(val);
+        };
+
+        btnOk.onclick = () => cleanup(mode === 'prompt' ? inputEl.value : true);
+        btnCancel.onclick = () => cleanup(mode === 'prompt' ? null : false);
+        btnX.onclick = () => cleanup(mode === 'prompt' ? null : false);
+        inputEl.onkeydown = (e) => {
+            if (e.key === 'Enter') cleanup(inputEl.value);
+            if (e.key === 'Escape') cleanup(null);
+        };
+    });
+}
+
+// ============================================================================
+// ESTADO GLOBAL, PERSISTENCIA LOCALSTORAGE Y MODELO DE DATOS
+// ============================================================================
+const STORAGE_KEY = 'swimlane_flow_studio_v1';
+const DEFAULT_PARAMS = { demand: 40, hours: 8, shifts: 1, breaks: 30 };
+
+let appState = {
+    current: 'actual',
+    actual: { elements: [], connections: [], params: { ...DEFAULT_PARAMS }, signature: 'Analista de Precios Postventa' },
+    futuro: { elements: [], connections: [], params: { ...DEFAULT_PARAMS }, signature: 'Analista de Precios Postventa' }
+};
+
+let history = { actual: { undo: [], redo: [] }, futuro: { undo: [], redo: [] } };
+let selectedNodeId = null;
+let selectedConnId = null;
+let currentTool = 'select';
+let zoom = 1;
+let pendingConnectSource = null;
+let charts = { c2: null, c3: null, c4: null };
+
+function getDoc() {
+    return appState[appState.current];
+}
+
+function uid(prefix = 'el') {
+    return prefix + '_' + Math.random().toString(36).substring(2, 9);
+}
+
+function saveToStorage() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    } catch (e) {
+        console.warn('No se pudo guardar en localStorage:', e);
+    }
+}
+
+function loadFromStorage() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.actual && parsed.futuro) {
+            appState = parsed;
+            return true;
+        }
+    } catch (e) {
+        console.warn('Error leyendo localStorage:', e);
+    }
+    return false;
+}
+
+// ============================================================================
+// PLANTILLA SWIMLANE: PROCESO DE PRECIOS POSTVENTA
+// ============================================================================
+function loadPostventaTemplate(saveHist = true) {
+    if (saveHist) pushHistory();
+    const doc = getDoc();
+    doc.params = { demand: 40, hours: 8, shifts: 1, breaks: 30 };
+    doc.elements = [
+        // Carriles Horizontales (Swimlanes)
+        { id: 'lane_1', type: 'swimlane', x: 30, y: 30, w: 1960, h: 115, title: 'Dirección / Cliente', bg: '#dcfce7', textColor: '#14532d', showLaneKpi: false, z: 1 },
+        { id: 'lane_2', type: 'swimlane', x: 30, y: 150, w: 1960, h: 110, title: 'Ventas / Postventa', bg: '#e0e7ff', textColor: '#1e1b4b', showLaneKpi: false, z: 1 },
+        { id: 'lane_3', type: 'swimlane', x: 30, y: 265, w: 1960, h: 115, title: 'Sistemas / Catálogo SAP', bg: '#fee2e2', textColor: '#7f1d1d', showLaneKpi: false, z: 1 },
+        { id: 'lane_4', type: 'swimlane', x: 30, y: 385, w: 1960, h: 120, title: 'Manufactura / Compras', bg: '#fef9c3', textColor: '#713f12', showLaneKpi: false, z: 1 },
+        {
+            id: 'lane_5', type: 'swimlane', x: 30, y: 510, w: 1960, h: 350,
+            title: 'PRECIOS - POSTVENTA',
+            bg: '#c4b5fd', textColor: '#1e1b4b',
+            showLaneKpi: true, roleLabel: '1 Analista', validPct: '94%',
+            z: 1
+        },
+        { id: 'lane_6', type: 'swimlane', x: 30, y: 865, w: 1960, h: 120, title: 'Facturación / Finanzas', bg: '#cffafe', textColor: '#164e63', showLaneKpi: false, z: 1 },
+
+        // Inicio y Documento
+        { id: 'n_start', type: 'start_end', x: 230, y: 65, w: 125, h: 46, title: 'Inicio: Solicitud Cliente', bg: '#10b981', textColor: '#ffffff', z: 20 },
+        { id: 'n_erp', type: 'database', x: 645, y: 285, w: 115, h: 72, title: 'Base Costos SAP', bg: '#f8fafc', textColor: '#0f172a', z: 20 },
+        { id: 'n_doc', type: 'document', x: 230, y: 560, w: 130, h: 72, title: 'Solicitud de Cotización', bg: '#dbeafe', textColor: '#1e3a8a', z: 20 },
+
+        // Pasos en el Carril de Precios Postventa
+        {
+            id: 'n_p1', type: 'io_process', x: 405, y: 560, w: 165, h: 72,
+            title: '1. Recibir solicitud y validar refacciones',
+            bg: '#fecdd3', textColor: '#881337',
+            ct: 12, va: 8, nva: 4, inv: 10, operators: 1, validPct: '95%', showData: true, z: 20
+        },
+        {
+            id: 'n_p2', type: 'io_process', x: 620, y: 560, w: 175, h: 72,
+            title: '2. Consultar catálogo de precios y costos SAP',
+            bg: '#3b82f6', textColor: '#ffffff',
+            ct: 25, va: 10, nva: 15, inv: 18, operators: 1, validPct: '88%', showData: true, z: 20
+        },
+        {
+            id: 'n_p3', type: 'io_process', x: 850, y: 560, w: 175, h: 72,
+            title: '3. Analizar margen y política comercial',
+            bg: '#3b82f6', textColor: '#ffffff',
+            ct: 18, va: 14, nva: 4, inv: 8, operators: 1, validPct: '98%', showData: true, z: 20
+        },
+        {
+            id: 'n_d1', type: 'decision', x: 1085, y: 548, w: 125, h: 96,
+            title: '¿Precio especial / Licitación?',
+            bg: '#1e293b', textColor: '#ffffff', z: 20
+        },
+        {
+            id: 'n_p4', type: 'io_process', x: 1275, y: 560, w: 175, h: 72,
+            title: '4. Elaborar cotización final postventa',
+            bg: '#3b82f6', textColor: '#ffffff',
+            ct: 15, va: 12, nva: 3, inv: 6, operators: 1, validPct: '99%', showData: true, z: 20
+        },
+        {
+            id: 'n_d2', type: 'decision', x: 1505, y: 548, w: 125, h: 96,
+            title: '¿Requiere aprobación Gerencia?',
+            bg: '#1e293b', textColor: '#ffffff', z: 20
+        },
+        {
+            id: 'n_p5', type: 'io_process', x: 1695, y: 560, w: 175, h: 72,
+            title: '5. Envío formal de cotización al cliente',
+            bg: '#3b82f6', textColor: '#ffffff',
+            ct: 8, va: 6, nva: 2, inv: 4, operators: 1, validPct: '100%', showData: true, z: 20
+        },
+        {
+            id: 'n_p_alt', type: 'io_process', x: 1060, y: 725, w: 175, h: 68,
+            title: '3B. Cotizar costo especial con Compras',
+            bg: '#60a5fa', textColor: '#0f172a',
+            ct: 35, va: 10, nva: 25, inv: 12, operators: 1, validPct: '82%', showData: true, z: 20
+        },
+        {
+            id: 'n_fact', type: 'process', x: 1705, y: 890, w: 155, h: 68,
+            title: 'Alta Lista de Precios / Facturación',
+            bg: '#ffffff', textColor: '#0f172a',
+            ct: 10, va: 7, nva: 3, inv: 4, operators: 1, validPct: '99%', showData: false, z: 20
+        },
+
+        // Notas estilo Miro
+        {
+            id: 'note_1', type: 'sticky_note', x: 405, y: 405, w: 185, h: 85,
+            title: '⚠️ Cuello de Botella:\nBúsqueda manual en SAP cuando la refacción no tiene código homologado.',
+            bg: '#fef08a', textColor: '#713f12', z: 25
+        },
+        {
+            id: 'note_2', type: 'kaizen', x: 1280, y: 725, w: 160, h: 80,
+            title: 'Mejora: Reglas automáticas de margen',
+            bg: '#c4b5fd', textColor: '#1e1b4b', z: 25
+        }
+    ];
+
+    doc.connections = [
+        { id: 'c_1', from: 'n_start', to: 'n_doc', type: 'orthogonal', label: 'Correo / Portal', color: 'default' },
+        { id: 'c_2', from: 'n_doc', to: 'n_p1', type: 'orthogonal', label: '', color: 'default' },
+        { id: 'c_3', from: 'n_p1', to: 'n_p2', type: 'orthogonal', label: '', color: 'default' },
+        { id: 'c_4', from: 'n_erp', to: 'n_p2', type: 'dashed', label: 'Consulta', color: 'default' },
+        { id: 'c_5', from: 'n_p2', to: 'n_p3', type: 'orthogonal', label: '', color: 'default' },
+        { id: 'c_6', from: 'n_p3', to: 'n_d1', type: 'orthogonal', label: '', color: 'default' },
+        { id: 'c_7', from: 'n_d1', to: 'n_p4', type: 'orthogonal', label: 'No', color: 'red' },
+        { id: 'c_8', from: 'n_d1', to: 'n_p_alt', type: 'orthogonal', label: 'Sí', color: 'green' },
+        { id: 'c_9', from: 'n_p_alt', to: 'n_p4', type: 'orthogonal', label: 'Validado', color: 'default' },
+        { id: 'c_10', from: 'n_p4', to: 'n_d2', type: 'orthogonal', label: '', color: 'default' },
+        { id: 'c_11', from: 'n_d2', to: 'n_p5', type: 'orthogonal', label: 'No / OK', color: 'green' },
+        { id: 'c_12', from: 'n_p5', to: 'n_fact', type: 'orthogonal', label: 'Aceptada', color: 'green' }
+    ];
+
+    syncParamsToInputs();
+    renderAll();
+    saveToStorage();
+    updateSaveState('Plantilla cargada y guardada');
+}
+
+// ============================================================================
+// DETECCIÓN AUTOMÁTICA DE CARRIL POR POSICIÓN
+// ============================================================================
+function getLaneForElement(el) {
+    const doc = getDoc();
+    const lanes = doc.elements.filter(e => e.type === 'swimlane');
+    const cx = el.x + el.w / 2;
+    const cy = el.y + el.h / 2;
+    return lanes.find(l => cx >= l.x && cx <= l.x + l.w && cy >= l.y && cy <= l.y + l.h) || null;
+}
+
+function computeLaneMetrics(lane) {
+    const doc = getDoc();
+    const inside = doc.elements.filter(e =>
+        ['process', 'io_process', 'subprocess'].includes(e.type) &&
+        getLaneForElement(e)?.id === lane.id
+    );
+    const totalCT = inside.reduce((acc, s) => acc + (Number(s.ct) || 0), 0);
+    const totalVA = inside.reduce((acc, s) => acc + (Number(s.va) || 0), 0);
+    return { count: inside.length, totalCT, totalVA };
+}
+
+// ============================================================================
+// HISTORIAL UNDO / REDO
+// ============================================================================
+function pushHistory() {
+    const mode = appState.current;
+    const snap = JSON.stringify(appState[mode]);
+    history[mode].undo.push(snap);
+    if (history[mode].undo.length > 40) history[mode].undo.shift();
+    history[mode].redo = [];
+}
+
+function undo() {
+    const mode = appState.current;
+    if (!history[mode].undo.length) return;
+    history[mode].redo.push(JSON.stringify(appState[mode]));
+    appState[mode] = JSON.parse(history[mode].undo.pop());
+    selectedNodeId = null;
+    selectedConnId = null;
+    syncParamsToInputs();
+    renderAll();
+    saveToStorage();
+    updateSaveState('Deshecho');
+}
+
+function redo() {
+    const mode = appState.current;
+    if (!history[mode].redo.length) return;
+    history[mode].undo.push(JSON.stringify(appState[mode]));
+    appState[mode] = JSON.parse(history[mode].redo.pop());
+    selectedNodeId = null;
+    selectedConnId = null;
+    syncParamsToInputs();
+    renderAll();
+    saveToStorage();
+    updateSaveState('Rehecho');
+}
+
+// ============================================================================
+// RENDERIZADO DE NODOS Y CARRILES SWIMLANE
+// ============================================================================
+function renderNodes() {
+    const layer = document.getElementById('nodes-layer');
+    layer.innerHTML = '';
+    const doc = getDoc();
+
+    doc.elements.forEach(el => {
+        const div = document.createElement('div');
+        div.className = 'vsm-node' + (el.id === selectedNodeId ? ' selected' : '');
+        div.dataset.id = el.id;
+        div.style.left = el.x + 'px';
+        div.style.top = el.y + 'px';
+        div.style.width = el.w + 'px';
+        div.style.height = el.h + 'px';
+        div.style.zIndex = el.z || (el.type === 'swimlane' || el.type === 'phase' ? 1 : 20);
+
+        const bg = el.bg || '#ffffff';
+        const tc = el.textColor || '#0f172a';
+
+        if (el.type === 'swimlane') {
+            div.classList.add('node-swimlane');
+            div.style.backgroundColor = hexToRgba(bg, 0.32);
+            const metrics = computeLaneMetrics(el);
+            const kpiHtml = el.showLaneKpi ? `
+                <div class="lane-kpi-card">
+                    <div class="lane-kpi-row"><span>Tiempo Total:</span><b>${metrics.totalCT} min</b></div>
+                    <div class="lane-kpi-row"><span>Válido:</span><b>${el.validPct || '100%'}</b></div>
+                    <div class="lane-kpi-row"><span>VA Activo:</span><b>${metrics.totalVA} min</b></div>
+                    <div class="lane-kpi-row"><span>Rol:</span><b>${escapeHtml(el.roleLabel || '1 Persona')}</b></div>
+                </div>
+            ` : '';
+            div.innerHTML = `
+                <div class="swimlane-header" style="background:${bg}; color:${tc};">
+                    <span>${escapeHtml(el.title || 'Carril / Área')}</span>
+                    ${kpiHtml}
+                </div>
+                <div class="swimlane-body"></div>
+            `;
+        } else if (el.type === 'phase') {
+            div.classList.add('node-phase');
+            div.style.backgroundColor = hexToRgba(bg, 0.18);
+            div.innerHTML = `
+                <div class="phase-header" style="background:${bg}; color:${tc};">${escapeHtml(el.title || 'Fase / Etapa')}</div>
+                <div class="flex-1"></div>
+            `;
+        } else if (el.type === 'start_end') {
+            div.innerHTML = `
+                <div class="w-full h-full rounded-full border-2 border-slate-900 shadow-sm flex items-center justify-center px-3 text-center text-xs font-extrabold" style="background:${bg}; color:${tc};">
+                    ${escapeHtml(el.title || 'Inicio / Fin')}
+                </div>
+            `;
+        } else if (el.type === 'io_process') {
+            div.innerHTML = `
+                <div class="parallelogram-box" style="background:${bg}; color:${tc};">
+                    <div class="parallelogram-inner">${escapeHtml(el.title || 'Paso')}</div>
+                </div>
+            `;
+        } else if (el.type === 'decision') {
+            div.innerHTML = `
+                <div class="decision-shape" style="color:${tc};">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <polygon points="50,2 98,50 50,98 2,50" fill="${bg}" stroke="#0f172a" stroke-width="2.5"/>
+                    </svg>
+                    <div class="decision-text">${escapeHtml(el.title || '¿Condición?')}</div>
+                </div>
+            `;
+        } else if (el.type === 'subprocess') {
+            div.innerHTML = `
+                <div class="w-full h-full border-2 border-slate-900 rounded bg-white shadow-sm flex items-center justify-center px-4 text-center text-xs font-bold relative" style="background:${bg}; color:${tc};">
+                    <div style="position:absolute; left:8px; top:0; bottom:0; width:1.5px; background:currentColor; opacity:0.5;"></div>
+                    <div style="position:absolute; right:8px; top:0; bottom:0; width:1.5px; background:currentColor; opacity:0.5;"></div>
+                    <span>${escapeHtml(el.title || 'Subproceso')}</span>
+                </div>
+            `;
+        } else if (el.type === 'document') {
+            div.innerHTML = `
+                <div class="w-full h-full relative flex items-center justify-center">
+                    <svg viewBox="0 0 120 70" preserveAspectRatio="none" class="w-full h-full">
+                        <path d="M3,3 L117,3 L117,54 Q88,68 60,54 Q32,40 3,54 Z" fill="${bg}" stroke="#1d4ed8" stroke-width="2.5"/>
+                    </svg>
+                    <div class="absolute inset-0 flex items-center justify-center px-3 pb-2 text-center text-[11px] font-bold leading-tight" style="color:${tc};">
+                        ${escapeHtml(el.title || 'Documento')}
+                    </div>
+                </div>
+            `;
+        } else if (el.type === 'database') {
+            div.innerHTML = `
+                <div class="w-full h-full relative flex items-center justify-center">
+                    <svg viewBox="0 0 100 80" preserveAspectRatio="none" class="w-full h-full">
+                        <path d="M8,16 L8,64 A42,12 0 0,0 92,64 L92,16 Z" fill="${bg}" stroke="#334155" stroke-width="2.5"/>
+                        <ellipse cx="50" cy="16" rx="42" ry="12" fill="#e2e8f0" stroke="#334155" stroke-width="2.5"/>
+                    </svg>
+                    <div class="absolute inset-0 pt-5 px-2 flex items-center justify-center text-center text-[11px] font-bold leading-tight" style="color:${tc};">
+                        ${escapeHtml(el.title || 'Sistema / ERP')}
+                    </div>
+                </div>
+            `;
+        } else if (el.type === 'delay') {
+            div.innerHTML = `
+                <div class="w-full h-full relative flex items-center justify-center">
+                    <svg viewBox="0 0 100 70" preserveAspectRatio="none" class="w-full h-full">
+                        <path d="M6,4 L56,4 A36,31 0 0,1 56,66 L6,66 Z" fill="${bg === '#ffffff' ? '#fee2e2' : bg}" stroke="#dc2626" stroke-width="2.5"/>
+                    </svg>
+                    <div class="absolute inset-0 pr-3 pl-2 flex items-center justify-center text-center text-[11px] font-bold leading-tight" style="color:${tc};">
+                        ${escapeHtml(el.title || 'Espera')}
+                    </div>
+                </div>
+            `;
+        } else if (el.type === 'sticky_note') {
+            div.innerHTML = `
+                <div class="sticky-note" style="background:${bg}; color:${tc};">
+                    <div style="white-space: pre-wrap; font-weight: 600;">${escapeHtml(el.title || 'Nota adhesiva')}</div>
+                    <div class="text-[9px] opacity-60 text-right">Nota</div>
+                </div>
+            `;
+        } else if (el.type === 'kaizen') {
+            div.innerHTML = `
+                <div class="w-full h-full relative flex items-center justify-center">
+                    <svg viewBox="0 0 100 66" preserveAspectRatio="none" class="w-full h-full">
+                        <polygon points="50,3 63,18 88,10 76,29 97,43 72,46 80,63 55,53 45,63 26,51 5,55 18,37 3,22 28,22 25,6" fill="${bg === '#ffffff' ? '#c4b5fd' : bg}" stroke="#4c1d95" stroke-width="2"/>
+                    </svg>
+                    <div class="absolute inset-0 px-4 flex items-center justify-center text-center text-[10.5px] font-extrabold leading-tight" style="color:${tc};">
+                        ${escapeHtml(el.title || 'Mejora')}
+                    </div>
+                </div>
+            `;
+        } else if (el.type === 'data_box') {
+            div.innerHTML = `
+                <div class="w-full h-full bg-white border-2 border-slate-800 rounded shadow-sm text-[10px] overflow-hidden flex flex-col justify-between">
+                    <div class="bg-slate-800 text-white font-bold px-2 py-0.5 text-center truncate">${escapeHtml(el.title || 'KPI Paso')}</div>
+                    <div class="px-2 py-0.5 flex justify-between border-b"><span>Tiempo (CT):</span><b>${el.ct || 0} min</b></div>
+                    <div class="px-2 py-0.5 flex justify-between border-b"><span>VA Activo:</span><b>${el.va || 0} min</b></div>
+                    <div class="px-2 py-0.5 flex justify-between"><span>Responsables:</span><b>${el.operators || 1}</b></div>
+                </div>
+            `;
+        } else if (el.type === 'process') {
+            div.innerHTML = `
+                <div class="w-full h-full border-2 border-slate-900 rounded-md bg-white shadow-sm flex items-center justify-center p-2 text-center text-xs font-bold leading-tight" style="background:${bg}; color:${tc};">
+                    ${escapeHtml(el.title || 'Actividad')}
+                </div>
+            `;
+        } else if (el.type === 'text_box') {
+            div.innerHTML = `
+                <div class="w-full h-full flex items-center justify-center p-1 text-sm font-extrabold text-center" style="color:${tc};">
+                    ${escapeHtml(el.title || 'Texto')}
+                </div>
+            `;
+        } else if (el.type === 'image' && el.src) {
+            div.innerHTML = `<img src="${el.src}" class="w-full h-full object-contain rounded border border-slate-300 bg-white"/>`;
+        }
+
+        // Tarjeta de datos adjunta debajo de actividades
+        if (el.showData && ['process', 'io_process', 'subprocess'].includes(el.type)) {
+            const db = document.createElement('div');
+            db.className = 'vsm-databox';
+            db.innerHTML = `
+                <div class="vsm-databox-row"><span class="text-slate-500">Tiempo (CT):</span><b>${el.ct || 0} min</b></div>
+                <div class="vsm-databox-row"><span class="text-slate-500">VA / Espera:</span><b>${el.va || 0} / ${el.nva || 0}m</b></div>
+                <div class="vsm-databox-row"><span class="text-slate-500">Rol / Calidad:</span><b>${el.operators || 1}p (${el.validPct || '100%'})</b></div>
+            `;
+            div.appendChild(db);
+        }
+
+        // 4 Puertos de conexión
+        if (!['swimlane', 'phase'].includes(el.type)) {
+            ['top', 'right', 'bottom', 'left'].forEach(side => {
+                const port = document.createElement('div');
+                port.className = `port port-${side}`;
+                port.dataset.port = side;
+                port.title = 'Arrastra hacia otra figura para conectar';
+                port.addEventListener('mousedown', (e) => startPortConnection(e, el.id));
+                div.appendChild(port);
+            });
+        }
+
+        // Manija de redimensionado
+        const rh = document.createElement('div');
+        rh.className = 'resize-handle';
+        rh.addEventListener('mousedown', (e) => startResize(e, el));
+        div.appendChild(rh);
+
+        // Eventos del nodo
+        div.addEventListener('mousedown', (e) => handleNodeMouseDown(e, el));
+        div.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            openEditModal(el.id);
+        });
+
+        layer.appendChild(div);
+    });
+
+    updateContextBarPosition();
+}
+
+// ============================================================================
+// CONEXIONES INTELIGENTES (ORTOGONAL VISIO, CURVA MIRO, PUNTEADA)
+// ============================================================================
+function getAnchorPoint(fromEl, toEl) {
+    const fc = { x: fromEl.x + fromEl.w / 2, y: fromEl.y + fromEl.h / 2 };
+    const tc = { x: toEl.x + toEl.w / 2, y: toEl.y + toEl.h / 2 };
+    const dx = tc.x - fc.x;
+    const dy = tc.y - fc.y;
+
+    let p1, p2, dir1;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+        if (dx >= 0) {
+            p1 = { x: fromEl.x + fromEl.w, y: fc.y }; dir1 = 'R';
+            p2 = { x: toEl.x, y: tc.y };
+        } else {
+            p1 = { x: fromEl.x, y: fc.y }; dir1 = 'L';
+            p2 = { x: toEl.x + toEl.w, y: tc.y };
+        }
+    } else {
+        if (dy >= 0) {
+            p1 = { x: fc.x, y: fromEl.y + fromEl.h }; dir1 = 'B';
+            p2 = { x: tc.x, y: toEl.y };
+        } else {
+            p1 = { x: fc.x, y: fromEl.y }; dir1 = 'T';
+            p2 = { x: tc.x, y: toEl.y + toEl.h };
+        }
+    }
+    return { p1, p2, dir1 };
+}
+
+function buildPathData(p1, p2, dir1, type) {
+    if (type === 'orthogonal') {
+        if (dir1 === 'R' || dir1 === 'L') {
+            const midX = (p1.x + p2.x) / 2;
+            return {
+                d: `M ${p1.x} ${p1.y} L ${midX} ${p1.y} L ${midX} ${p2.y} L ${p2.x} ${p2.y}`,
+                lx: midX,
+                ly: (p1.y + p2.y) / 2
+            };
+        } else {
+            const midY = (p1.y + p2.y) / 2;
+            return {
+                d: `M ${p1.x} ${p1.y} L ${p1.x} ${midY} L ${p2.x} ${midY} L ${p2.x} ${p2.y}`,
+                lx: (p1.x + p2.x) / 2,
+                ly: midY
+            };
+        }
+    } else if (type === 'curved') {
+        const cx1 = (p1.x + p2.x) / 2;
+        const cy1 = p1.y;
+        const cx2 = (p1.x + p2.x) / 2;
+        const cy2 = p2.y;
+        return {
+            d: `M ${p1.x} ${p1.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${p2.x} ${p2.y}`,
+            lx: (p1.x + p2.x) / 2,
+            ly: (p1.y + p2.y) / 2
+        };
+    } else {
+        return {
+            d: `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`,
+            lx: (p1.x + p2.x) / 2,
+            ly: (p1.y + p2.y) / 2
+        };
+    }
+}
+
+function renderConnections() {
+    const group = document.getElementById('svg-connections');
+    group.innerHTML = '';
+    const doc = getDoc();
+
+    doc.connections.forEach(conn => {
+        const fromEl = doc.elements.find(e => e.id === conn.from);
+        const toEl = doc.elements.find(e => e.id === conn.to);
+        if (!fromEl || !toEl) return;
+
+        const isSel = conn.id === selectedConnId;
+        const { p1, p2, dir1 } = getAnchorPoint(fromEl, toEl);
+        const { d, lx, ly } = buildPathData(p1, p2, dir1, conn.type);
+
+        let strokeColor = '#1e293b';
+        let marker = 'url(#arrow-black)';
+        if (conn.color === 'green') { strokeColor = '#059669'; marker = 'url(#arrow-green)'; }
+        if (conn.color === 'red') { strokeColor = '#dc2626'; marker = 'url(#arrow-red)'; }
+        if (isSel) { strokeColor = '#4f46e5'; marker = 'url(#arrow-sel-fill)'; }
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', strokeColor);
+        path.setAttribute('stroke-width', isSel ? '3' : '2');
+        if (conn.type === 'dashed') {
+            path.setAttribute('stroke-dasharray', '6,4');
+        }
+        path.setAttribute('marker-end', marker);
+
+        const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hit.setAttribute('d', d);
+        hit.setAttribute('fill', 'none');
+        hit.setAttribute('stroke', 'transparent');
+        hit.setAttribute('stroke-width', '16');
+        hit.classList.add('conn-hit');
+        hit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectedNodeId = null;
+            selectedConnId = conn.id;
+            renderAll();
+        });
+        hit.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            editConnectionLabel(conn);
+        });
+
+        g.appendChild(path);
+        g.appendChild(hit);
+
+        if (conn.label) {
+            const lg = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            lg.classList.add('conn-label-group');
+            const textW = Math.max(28, conn.label.length * 7 + 12);
+            const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            rect.setAttribute('x', lx - textW / 2);
+            rect.setAttribute('y', ly - 10);
+            rect.setAttribute('width', textW);
+            rect.setAttribute('height', 20);
+            rect.setAttribute('rx', 6);
+            rect.setAttribute('fill', '#ffffff');
+            rect.setAttribute('stroke', strokeColor);
+            rect.setAttribute('stroke-width', '1.5');
+
+            const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            txt.setAttribute('x', lx);
+            txt.setAttribute('y', ly + 4);
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('font-size', '11');
+            txt.setAttribute('font-weight', '700');
+            txt.setAttribute('fill', strokeColor);
+            txt.textContent = conn.label;
+
+            lg.appendChild(rect);
+            lg.appendChild(txt);
+            lg.addEventListener('dblclick', (e) => {
+                e.stopPropagation();
+                editConnectionLabel(conn);
+            });
+            g.appendChild(lg);
+        }
+
+        group.appendChild(g);
+    });
+}
+
+async function editConnectionLabel(conn) {
+    const newLabel = await showAppDialog({
+        title: 'Etiqueta del Conector',
+        message: 'Escribe la etiqueta de esta línea (ej. Sí, No, Aprobado, SLA 1h):',
+        mode: 'prompt',
+        defaultValue: conn.label || ''
+    });
+    if (newLabel !== null) {
+        pushHistory();
+        conn.label = newLabel.trim();
+        const low = conn.label.toLowerCase();
+        if (low === 'sí' || low === 'si' || low === 'ok' || low.includes('aprob')) conn.color = 'green';
+        else if (low === 'no' || low.includes('rechaz')) conn.color = 'red';
+        else conn.color = 'default';
+        renderConnections();
+        saveToStorage();
+        updateSaveState('Conector actualizado');
+    }
+}
+
+// ============================================================================
+// ARRASTRE (INCLUYE ARRASTRE INTELIGENTE DE CONTENIDO DE CARRIL), RESIZE Y PUERTOS
+// ============================================================================
+function getCanvasCoords(clientX, clientY) {
+    const rect = document.getElementById('canvas').getBoundingClientRect();
+    return {
+        x: (clientX - rect.left) / zoom,
+        y: (clientY - rect.top) / zoom
+    };
+}
+
+function handleNodeMouseDown(e, el) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+
+    if (currentTool === 'connect') {
+        if (!pendingConnectSource) {
+            pendingConnectSource = el.id;
+            selectedNodeId = el.id;
+            renderNodes();
+            updateSaveState('Haz clic en la figura destino...');
+        } else if (pendingConnectSource !== el.id) {
+            createConnection(pendingConnectSource, el.id);
+            pendingConnectSource = null;
+            setTool('select');
+        }
+        return;
+    }
+
+    selectedNodeId = el.id;
+    selectedConnId = null;
+    renderAll();
+
+    const startPt = getCanvasCoords(e.clientX, e.clientY);
+    const origX = el.x;
+    const origY = el.y;
+    let moved = false;
+
+    // Si arrastramos un Swimlane, capturar elementos internos para moverlos juntos
+    let laneChildren = [];
+    if (el.type === 'swimlane') {
+        const doc = getDoc();
+        laneChildren = doc.elements
+            .filter(other => !['swimlane', 'phase'].includes(other.type) && getLaneForElement(other)?.id === el.id)
+            .map(child => ({ ref: child, ox: child.x, oy: child.y }));
+    }
+
+    const guideV = document.getElementById('guide-v');
+    const guideH = document.getElementById('guide-h');
+
+    function onMove(ev) {
+        const curPt = getCanvasCoords(ev.clientX, ev.clientY);
+        let nx = Math.max(0, Math.round((origX + (curPt.x - startPt.x)) / 5) * 5);
+        let ny = Math.max(0, Math.round((origY + (curPt.y - startPt.y)) / 5) * 5);
+
+        if (!moved && (Math.abs(nx - origX) > 2 || Math.abs(ny - origY) > 2)) {
+            pushHistory();
+            moved = true;
+        }
+
+        guideV.style.display = 'none';
+        guideH.style.display = 'none';
+        if (!['swimlane', 'phase'].includes(el.type)) {
+            const doc = getDoc();
+            for (const other of doc.elements) {
+                if (other.id === el.id || ['swimlane', 'phase'].includes(other.type)) continue;
+                if (Math.abs((nx + el.w / 2) - (other.x + other.w / 2)) < 8) {
+                    nx = other.x + other.w / 2 - el.w / 2;
+                    guideV.style.left = (nx + el.w / 2) + 'px';
+                    guideV.style.display = 'block';
+                }
+                if (Math.abs((ny + el.h / 2) - (other.y + other.h / 2)) < 8) {
+                    ny = other.y + other.h / 2 - el.h / 2;
+                    guideH.style.top = (ny + el.h / 2) + 'px';
+                    guideH.style.display = 'block';
+                }
+            }
+        }
+
+        const dx = nx - origX;
+        const dy = ny - origY;
+        el.x = nx;
+        el.y = ny;
+
+        if (laneChildren.length) {
+            laneChildren.forEach(item => {
+                item.ref.x = Math.max(0, item.ox + dx);
+                item.ref.y = Math.max(0, item.oy + dy);
+            });
+        }
+
+        renderNodes();
+        renderConnections();
+    }
+
+    function onUp() {
+        guideV.style.display = 'none';
+        guideH.style.display = 'none';
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (moved) {
+            recalculateAnalytics();
+            saveToStorage();
+            updateSaveState('Guardado');
+        }
+    }
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+}
+
+function startResize(e, el) {
+    e.stopPropagation();
+    pushHistory();
+    const startPt = getCanvasCoords(e.clientX, e.clientY);
+    const origW = el.w;
+    const origH = el.h;
+
+    function onMove(ev) {
+        const curPt = getCanvasCoords(ev.clientX, ev.clientY);
+        el.w = Math.max(40, Math.round((origW + (curPt.x - startPt.x)) / 5) * 5);
+        el.h = Math.max(30, Math.round((origH + (curPt.y - startPt.y)) / 5) * 5);
+        renderNodes();
+        renderConnections();
+    }
+
+    function onUp() {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        recalculateAnalytics();
+        saveToStorage();
+        updateSaveState('Tamaño actualizado');
+    }
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+}
+
+function startPortConnection(e, sourceId) {
+    e.stopPropagation();
+    const tempWire = document.getElementById('temp-wire');
+    const startPt = getCanvasCoords(e.clientX, e.clientY);
+    tempWire.style.display = 'block';
+    tempWire.setAttribute('d', `M ${startPt.x} ${startPt.y} L ${startPt.x} ${startPt.y}`);
+
+    function onMove(ev) {
+        const cur = getCanvasCoords(ev.clientX, ev.clientY);
+        tempWire.setAttribute('d', `M ${startPt.x} ${startPt.y} L ${cur.x} ${cur.y}`);
+    }
+
+    function onUp(ev) {
+        tempWire.style.display = 'none';
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+
+        const targetNode = ev.target.closest('.vsm-node');
+        if (targetNode && targetNode.dataset.id && targetNode.dataset.id !== sourceId) {
+            createConnection(sourceId, targetNode.dataset.id);
+        }
+    }
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+}
+
+async function createConnection(fromId, toId) {
+    const doc = getDoc();
+    const fromEl = doc.elements.find(e => e.id === fromId);
+    const type = document.getElementById('conn-type').value;
+    let label = '';
+    let color = 'default';
+    if (fromEl && fromEl.type === 'decision') {
+        const ans = await showAppDialog({
+            title: 'Rama de Decisión',
+            message: 'Etiqueta para esta salida del rombo (ej. Sí / No):',
+            mode: 'prompt',
+            defaultValue: 'Sí'
+        });
+        if (ans !== null) {
+            label = ans.trim();
+            if (label.toLowerCase() === 'sí' || label.toLowerCase() === 'si') color = 'green';
+            if (label.toLowerCase() === 'no') color = 'red';
+        }
+    }
+    pushHistory();
+    doc.connections.push({
+        id: uid('conn'),
+        from: fromId,
+        to: toId,
+        type,
+        label,
+        color
+    });
+    renderConnections();
+    saveToStorage();
+    updateSaveState('Conexión creada');
+}
+
+// ============================================================================
+// DRAG & DROP Y CREACIÓN RÁPIDA DE ELEMENTOS
+// ============================================================================
+function createElementFromType(type, x, y) {
+    const doc = getDoc();
+    const lanesCount = doc.elements.filter(e => e.type === 'swimlane').length;
+    const defaultYForLane = 30 + lanesCount * 135;
+
+    const defaults = {
+        swimlane: { x: 30, y: defaultYForLane, w: 1960, h: 130, title: `Carril / Departamento ${lanesCount + 1}`, bg: '#e0e7ff', textColor: '#1e1b4b', showLaneKpi: true, roleLabel: '1 Persona', validPct: '100%', z: 1 },
+        phase: { w: 280, h: 650, title: 'Fase 1: Recepción', bg: '#e2e8f0', textColor: '#0f172a', z: 2 },
+        start_end: { w: 125, h: 46, title: 'Inicio / Fin', bg: '#10b981', textColor: '#ffffff', z: 20 },
+        process: { w: 160, h: 68, title: 'Actividad del Proceso', bg: '#ffffff', textColor: '#0f172a', ct: 12, va: 10, nva: 2, inv: 5, operators: 1, validPct: '100%', showData: true, z: 20 },
+        io_process: { w: 170, h: 72, title: 'Paso de Flujo', bg: '#3b82f6', textColor: '#ffffff', ct: 15, va: 10, nva: 5, inv: 8, operators: 1, validPct: '100%', showData: true, z: 20 },
+        decision: { w: 125, h: 94, title: '¿Cumple criterio?', bg: '#1e293b', textColor: '#ffffff', z: 20 },
+        subprocess: { w: 165, h: 68, title: 'Subproceso Estándar', bg: '#f8fafc', textColor: '#0f172a', ct: 20, va: 15, nva: 5, inv: 4, operators: 1, validPct: '100%', showData: true, z: 20 },
+        document: { w: 130, h: 72, title: 'Documento / Formato', bg: '#dbeafe', textColor: '#1e3a8a', z: 20 },
+        database: { w: 115, h: 72, title: 'Sistema / SAP', bg: '#f8fafc', textColor: '#0f172a', z: 20 },
+        delay: { w: 110, h: 66, title: 'Cola / Espera', bg: '#fee2e2', textColor: '#7f1d1d', inv: 15, z: 20 },
+        sticky_note: { w: 175, h: 90, title: 'Observación / Hallazgo...', bg: '#fef08a', textColor: '#713f12', z: 25 },
+        kaizen: { w: 150, h: 80, title: 'Oportunidad de Mejora', bg: '#c4b5fd', textColor: '#1e1b4b', z: 25 },
+        data_box: { w: 145, h: 86, title: 'KPI Actividad', ct: 15, va: 10, operators: 1, z: 20 },
+        text_box: { w: 150, h: 42, title: 'Etiqueta de Texto', z: 20 }
+    };
+
+    const base = defaults[type] || { w: 120, h: 68, title: 'Elemento', bg: '#ffffff', z: 20 };
+    return {
+        id: uid('node'),
+        type,
+        x: base.x !== undefined ? base.x : Math.max(10, Math.round(x)),
+        y: base.y !== undefined ? base.y : Math.max(10, Math.round(y)),
+        ...base
+    };
+}
+
+document.querySelectorAll('.symbol').forEach(sym => {
+    sym.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('shape-type', sym.dataset.type);
+    });
+    sym.addEventListener('click', () => {
+        quickAdd(sym.dataset.type);
+    });
+});
+
+const canvasEl = document.getElementById('canvas');
+canvasEl.addEventListener('dragover', (e) => e.preventDefault());
+canvasEl.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const type = e.dataTransfer.getData('shape-type');
+    if (!type) return;
+    const pt = getCanvasCoords(e.clientX, e.clientY);
+    pushHistory();
+    const el = createElementFromType(type, pt.x - 60, pt.y - 30);
+    if (type === 'swimlane') el.y = Math.max(20, Math.round(pt.y - 40));
+    getDoc().elements.push(el);
+    selectedNodeId = el.id;
+    renderAll();
+    saveToStorage();
+    updateSaveState('Elemento agregado');
+});
+
+canvasEl.addEventListener('mousedown', (e) => {
+    if (e.target === canvasEl || e.target.id === 'nodes-layer') {
+        selectedNodeId = null;
+        selectedConnId = null;
+        pendingConnectSource = null;
+        renderAll();
+    }
+});
+
+function quickAdd(type) {
+    const ws = document.getElementById('workspace');
+    const x = (ws.scrollLeft + 280) / zoom;
+    const y = (ws.scrollTop + 150) / zoom;
+    pushHistory();
+    const el = createElementFromType(type, x, y);
+    getDoc().elements.push(el);
+    selectedNodeId = el.id;
+    renderAll();
+    saveToStorage();
+    updateSaveState('Elemento agregado');
+}
+
+// ============================================================================
+// BARRA CONTEXTUAL, REORDENAMIENTO DE CARRILES Y MODAL DE EDICIÓN
+// ============================================================================
+function updateContextBarPosition() {
+    const bar = document.getElementById('node-context-bar');
+    if (!selectedNodeId) {
+        bar.style.display = 'none';
+        return;
+    }
+    const el = getDoc().elements.find(e => e.id === selectedNodeId);
+    const nodeDom = document.querySelector(`.vsm-node[data-id="${selectedNodeId}"]`);
+    if (!nodeDom || !el) {
+        bar.style.display = 'none';
+        return;
+    }
+    const isLane = el.type === 'swimlane';
+    document.getElementById('btn-lane-up').classList.toggle('hidden', !isLane);
+    document.getElementById('btn-lane-down').classList.toggle('hidden', !isLane);
+
+    const rect = nodeDom.getBoundingClientRect();
+    bar.style.display = 'flex';
+    bar.style.left = Math.max(290, Math.min(window.innerWidth - 380, rect.left)) + 'px';
+    bar.style.top = Math.max(62, rect.top - 44) + 'px';
+}
+
+function applyQuickColor(bg, textColor) {
+    if (!selectedNodeId) return;
+    const el = getDoc().elements.find(e => e.id === selectedNodeId);
+    if (!el) return;
+    pushHistory();
+    el.bg = bg;
+    el.textColor = textColor;
+    renderAll();
+    saveToStorage();
+    updateSaveState('Color actualizado');
+}
+
+function moveLaneOrder(dir) {
+    if (!selectedNodeId) return;
+    const doc = getDoc();
+    const lanes = doc.elements.filter(e => e.type === 'swimlane').sort((a, b) => a.y - b.y);
+    const idx = lanes.findIndex(l => l.id === selectedNodeId);
+    if (idx < 0 || idx + dir < 0 || idx + dir >= lanes.length) return;
+
+    pushHistory();
+    const a = lanes[idx];
+    const b = lanes[idx + dir];
+    const tempY = a.y;
+    a.y = b.y;
+    b.y = tempY;
+    renderAll();
+    saveToStorage();
+}
+
+function duplicateSelected() {
+    if (!selectedNodeId) return;
+    const doc = getDoc();
+    const orig = doc.elements.find(e => e.id === selectedNodeId);
+    if (!orig) return;
+    pushHistory();
+    const copy = JSON.parse(JSON.stringify(orig));
+    copy.id = uid('node');
+    copy.x += orig.type === 'swimlane' ? 0 : 25;
+    copy.y += orig.type === 'swimlane' ? orig.h + 10 : 25;
+    doc.elements.push(copy);
+    selectedNodeId = copy.id;
+    renderAll();
+    saveToStorage();
+    updateSaveState('Elemento duplicado');
+}
+
+function deleteSelected() {
+    const doc = getDoc();
+    if (selectedNodeId) {
+        pushHistory();
+        doc.elements = doc.elements.filter(e => e.id !== selectedNodeId);
+        doc.connections = doc.connections.filter(c => c.from !== selectedNodeId && c.to !== selectedNodeId);
+        selectedNodeId = null;
+        renderAll();
+        saveToStorage();
+        updateSaveState('Elemento eliminado');
+    } else if (selectedConnId) {
+        pushHistory();
+        doc.connections = doc.connections.filter(c => c.id !== selectedConnId);
+        selectedConnId = null;
+        renderConnections();
+        saveToStorage();
+        updateSaveState('Conexión eliminada');
+    }
+}
+
+function openSelectedModal() {
+    if (selectedNodeId) openEditModal(selectedNodeId);
+}
+
+function openEditModal(id) {
+    const el = getDoc().elements.find(e => e.id === id);
+    if (!el) return;
+    const modal = document.getElementById('modal');
+    const body = document.getElementById('mbody');
+    document.getElementById('mtype').textContent = `Tipo: ${el.type.toUpperCase()} (${el.id})`;
+
+    const isLane = el.type === 'swimlane';
+    const hasMetrics = ['process', 'io_process', 'subprocess', 'data_box', 'delay'].includes(el.type);
+
+    body.innerHTML = `
+        <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">${isLane ? 'Nombre del Carril / Departamento' : 'Texto / Nombre de la Actividad'}</label>
+            <textarea id="f-title" rows="2" class="w-full border border-slate-300 rounded-lg p-2 text-sm">${escapeHtml(el.title || '')}</textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Color Principal</label>
+                <input id="f-bg" type="color" value="${el.bg || '#ffffff'}" class="w-full h-9 rounded cursor-pointer border">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Color de Texto</label>
+                <input id="f-tc" type="color" value="${el.textColor || '#0f172a'}" class="w-full h-9 rounded cursor-pointer border">
+            </div>
+        </div>
+        ${isLane ? `
+        <hr>
+        <div class="text-xs font-extrabold text-indigo-700 uppercase">Configuración del Carril (Swimlane)</div>
+        <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+            <input id="f-lanekpi" type="checkbox" ${el.showLaneKpi ? 'checked' : ''}>
+            Mostrar tarjeta resumen de KPIs en el encabezado del carril
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="block text-xs font-semibold">Rol / Capacidad asignada</label>
+                <input id="f-role" type="text" value="${escapeHtml(el.roleLabel || '1 Persona')}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">% Calidad / Válido del Área</label>
+                <input id="f-lanevalid" type="text" value="${escapeHtml(el.validPct || '100%')}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+        </div>
+        ` : ''}
+        ${hasMetrics ? `
+        <hr>
+        <div class="text-xs font-extrabold text-indigo-700 uppercase">Métricas de Desempeño (Alimentan Tablero y Gráficas)</div>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="block text-xs font-semibold">Tiempo Total / Ciclo (min)</label>
+                <input id="f-ct" type="number" step="0.1" value="${el.ct || 0}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">Tiempo Activo VA (min)</label>
+                <input id="f-va" type="number" step="0.1" value="${el.va || 0}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">Espera / Retrabajo NVA (min)</label>
+                <input id="f-nva" type="number" step="0.1" value="${el.nva || 0}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">Casos en Cola / Backlog</label>
+                <input id="f-inv" type="number" value="${el.inv || 0}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">Personas / Analistas</label>
+                <input id="f-op" type="number" value="${el.operators || 1}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold">% Primera Vez Correcto</label>
+                <input id="f-valid" type="text" value="${escapeHtml(el.validPct || '100%')}" class="w-full border rounded p-1.5 text-sm">
+            </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-semibold mt-2 cursor-pointer">
+            <input id="f-showdata" type="checkbox" ${el.showData ? 'checked' : ''}>
+            Mostrar tarjeta de métricas debajo de la figura
+        </label>
+        ` : ''}
+    `;
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    document.getElementById('msave').onclick = () => {
+        pushHistory();
+        el.title = document.getElementById('f-title').value;
+        el.bg = document.getElementById('f-bg').value;
+        el.textColor = document.getElementById('f-tc').value;
+        if (isLane) {
+            el.showLaneKpi = document.getElementById('f-lanekpi').checked;
+            el.roleLabel = document.getElementById('f-role').value;
+            el.validPct = document.getElementById('f-lanevalid').value;
+        }
+        if (hasMetrics) {
+            el.ct = parseFloat(document.getElementById('f-ct').value) || 0;
+            el.va = parseFloat(document.getElementById('f-va').value) || 0;
+            el.nva = parseFloat(document.getElementById('f-nva').value) || 0;
+            el.inv = parseFloat(document.getElementById('f-inv').value) || 0;
+            el.operators = parseInt(document.getElementById('f-op').value) || 1;
+            el.validPct = document.getElementById('f-valid').value || '100%';
+            const sd = document.getElementById('f-showdata');
+            if (sd) el.showData = sd.checked;
+        }
+        closeModal();
+        renderAll();
+        saveToStorage();
+        updateSaveState('Cambios guardados');
+    };
+
+    document.getElementById('mdelete').onclick = () => {
+        closeModal();
+        selectedNodeId = el.id;
+        deleteSelected();
+    };
+}
+
+function closeModal() {
+    const modal = document.getElementById('modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+document.getElementById('mclose').onclick = closeModal;
+document.getElementById('mcancel').onclick = closeModal;
+
+// ============================================================================
+// CÁLCULOS DE MÉTRICAS SWIMLANE Y GRÁFICAS CHART.JS
+// ============================================================================
+function recalculateAnalytics() {
+    const doc = getDoc();
+    const p = doc.params;
+    const netMinutes = Math.max(1, (p.hours * p.shifts * 60) - p.breaks);
+    const demand = Math.max(1, p.demand);
+    const takt = netMinutes / demand;
+
+    document.getElementById('sidebar-takt-badge').textContent = `Meta: ${takt.toFixed(1)} min`;
+
+    const steps = doc.elements.filter(e => ['process', 'io_process', 'subprocess'].includes(e.type));
+    let totalVA = 0;
+    let totalNVA = 0;
+    let totalInv = 0;
+    let bottleneck = { title: 'Ninguno', ct: 0, lane: '' };
+
+    doc.elements.forEach(el => {
+        if (el.inv) totalInv += Number(el.inv) || 0;
+    });
+
+    steps.forEach(s => {
+        const ct = Number(s.ct) || 0;
+        const va = Number(s.va) || 0;
+        const nva = Number(s.nva) || Math.max(0, ct - va);
+        totalVA += va;
+        totalNVA += nva;
+        if (ct > bottleneck.ct) {
+            const lane = getLaneForElement(s);
+            bottleneck = { title: s.title, ct, lane: lane ? lane.title : '' };
+        }
+    });
+
+    const queueWaitMin = totalInv * takt;
+    const totalLeadMin = totalVA + totalNVA + queueWaitMin;
+    const pce = totalLeadMin > 0 ? (totalVA / totalLeadMin) * 100 : 0;
+
+    document.getElementById('tbl-takt').textContent = `${takt.toFixed(2)} min / solicitud`;
+    document.getElementById('tbl-va').textContent = `${totalVA.toFixed(1)} min`;
+    document.getElementById('tbl-inv').textContent = `${totalInv} casos (${queueWaitMin.toFixed(0)} min en cola)`;
+    document.getElementById('tbl-lead').textContent = `${totalLeadMin.toFixed(1)} min (${(totalLeadMin / 60).toFixed(1)} hrs)`;
+    document.getElementById('tbl-bot').textContent = bottleneck.ct > 0
+        ? `${bottleneck.title} (${bottleneck.ct}m${bottleneck.lane ? ' • ' + bottleneck.lane : ''})`
+        : 'Sin actividades';
+    document.getElementById('tbl-pce').textContent = `${pce.toFixed(2)}%`;
+
+    const valBox = document.getElementById('validation');
+    if (bottleneck.ct > takt && steps.length > 0) {
+        valBox.className = 'mt-2 text-[10px] rounded-md p-1.5 bg-red-50 border border-red-300 text-red-700 font-semibold';
+        valBox.textContent = `⚠️ Cuello de botella (${bottleneck.ct}m) supera la meta SLA (${takt.toFixed(1)}m).`;
+    } else {
+        valBox.className = 'mt-2 text-[10px] rounded-md p-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700';
+        valBox.textContent = '✓ Capacidad dentro de la meta SLA.';
+    }
+
+    renderCharts(steps, takt);
+}
+
+function renderCharts(steps, takt) {
+    if (charts.c2) charts.c2.destroy();
+    if (charts.c3) charts.c3.destroy();
+    if (charts.c4) charts.c4.destroy();
+
+    // Gráfica 1: Carga de Tiempo por Carril (Swimlane)
+    const laneTotals = {};
+    steps.forEach(s => {
+        const lane = getLaneForElement(s);
+        const name = lane ? lane.title : 'Sin Carril';
+        laneTotals[name] = (laneTotals[name] || 0) + (Number(s.ct) || 0);
+    });
+    const laneLabels = Object.keys(laneTotals);
+    const laneValues = Object.values(laneTotals);
+
+    charts.c2 = new Chart(document.getElementById('c2'), {
+        type: 'doughnut',
+        data: {
+            labels: laneLabels.length ? laneLabels : ['Sin datos'],
+            datasets: [{
+                data: laneValues.length ? laneValues : [1],
+                backgroundColor: ['#6366f1', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#14b8a6']
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    // Gráfica 2: Tiempo por Actividad vs Meta SLA
+    const labels = steps.map(s => (s.title || 'Paso').slice(0, 24));
+    const cts = steps.map(s => Number(s.ct) || 0);
+    const vas = steps.map(s => Number(s.va) || 0);
+    const nvas = steps.map(s => Number(s.nva) || Math.max(0, (Number(s.ct) || 0) - (Number(s.va) || 0)));
+
+    charts.c3 = new Chart(document.getElementById('c3'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Tiempo Total (min)', data: cts, backgroundColor: '#4f46e5' },
+                { label: 'Meta SLA / Takt', data: labels.map(() => takt), type: 'line', borderColor: '#dc2626', borderWidth: 2, pointRadius: 0 }
+            ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    // Gráfica 3: Desglose VA vs Espera/NVA por Actividad
+    charts.c4 = new Chart(document.getElementById('c4'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Valor Agregado VA (min)', data: vas, backgroundColor: '#10b981' },
+                { label: 'Espera / Retrabajo NVA (min)', data: nvas, backgroundColor: '#f59e0b' }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { x: { stacked: true }, y: { stacked: true } }
+        }
+    });
+}
+
+// ============================================================================
+// CONTROLES DE ESTADO, ZOOM, ORDENAR CARRILES, EXCEL, JSON Y PDF
+// ============================================================================
+function switchState(mode) {
+    appState.current = mode;
+    selectedNodeId = null;
+    selectedConnId = null;
+    document.getElementById('btn-actual').style.background = mode === 'actual' ? '#4f46e5' : 'transparent';
+    document.getElementById('btn-actual').style.color = mode === 'actual' ? '#fff' : '#94a3b8';
+    document.getElementById('btn-futuro').style.background = mode === 'futuro' ? '#059669' : 'transparent';
+    document.getElementById('btn-futuro').style.color = mode === 'futuro' ? '#fff' : '#94a3b8';
+    document.getElementById('table-title').textContent = mode === 'actual'
+        ? 'MÉTRICAS DEL PROCESO — AS-IS (ACTUAL)'
+        : 'MÉTRICAS DEL PROCESO — TO-BE (PROPUESTO)';
+    syncParamsToInputs();
+    renderAll();
+    saveToStorage();
+}
+
+function setTool(tool) {
+    currentTool = tool;
+    document.getElementById('tool-select').classList.toggle('active', tool === 'select');
+    document.getElementById('tool-connect').classList.toggle('active', tool === 'connect');
+    document.body.classList.toggle('connecting-mode', tool === 'connect');
+}
+
+function changeZoom(delta) {
+    zoom = Math.min(1.6, Math.max(0.5, +(zoom + delta).toFixed(2)));
+    document.getElementById('canvas-wrapper').style.transform = `scale(${zoom})`;
+    document.getElementById('zoom-label').textContent = Math.round(zoom * 100) + '%';
+    updateContextBarPosition();
+}
+
+function resetZoom() {
+    zoom = 1;
+    document.getElementById('canvas-wrapper').style.transform = 'scale(1)';
+    document.getElementById('zoom-label').textContent = '100%';
+    updateContextBarPosition();
+}
+
+// Ordenar Carriles automáticamente sin empalmes
+document.getElementById('btn-layout').onclick = () => {
+    pushHistory();
+    const doc = getDoc();
+    const lanes = doc.elements.filter(e => e.type === 'swimlane').sort((a, b) => a.y - b.y);
+    let ly = 30;
+    lanes.forEach(l => {
+        const dy = ly - l.y;
+        const children = doc.elements.filter(other => !['swimlane', 'phase'].includes(other.type) && getLaneForElement(other)?.id === l.id);
+        l.x = 30;
+        l.y = ly;
+        children.forEach(c => { c.y += dy; });
+        ly += l.h + 6;
+    });
+    renderAll();
+    saveToStorage();
+    updateSaveState('Carriles alineados');
+};
+
+// Importar Excel (.xlsx / .csv) con soporte de columna "Carril" / "Departamento"
+document.getElementById('excel').onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+        const wb = XLSX.read(ev.target.result, { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+        if (!rows.length) {
+            await showAppDialog({ title: 'Archivo vacío', message: 'El archivo Excel seleccionado no contiene filas de datos.' });
+            return;
+        }
+
+        pushHistory();
+        const doc = getDoc();
+        doc.elements = [];
+        doc.connections = [];
+
+        const laneNames = [...new Set(rows.map(r => String(r.Carril || r.Departamento || r.Area || 'Proceso General').trim()))];
+        const laneColors = ['#e0e7ff', '#dcfce7', '#fef9c3', '#c4b5fd', '#cffafe', '#fee2e2'];
+        const laneMap = {};
+
+        laneNames.forEach((name, idx) => {
+            const laneId = uid('lane');
+            const y = 30 + idx * 165;
+            laneMap[name] = { id: laneId, y, nextX: 230 };
+            doc.elements.push({
+                id: laneId,
+                type: 'swimlane',
+                x: 30,
+                y,
+                w: 1960,
+                h: 158,
+                title: name,
+                bg: laneColors[idx % laneColors.length],
+                textColor: '#0f172a',
+                showLaneKpi: true,
+                roleLabel: '1 Persona',
+                validPct: '100%',
+                z: 1
+            });
+        });
+
+        let prevId = null;
+        rows.forEach((r, i) => {
+            const id = uid('xls');
+            const laneName = String(r.Carril || r.Departamento || r.Area || 'Proceso General').trim();
+            const laneInfo = laneMap[laneName];
+            const name = r.Paso || r.Actividad || r.Proceso || r.Nombre || `Actividad ${i + 1}`;
+            const ct = parseFloat(r.CT || r.Tiempo || r['Tiempo Ciclo'] || 10) || 10;
+            const va = parseFloat(r.VA || r['Valor Agregado'] || ct * 0.7) || 0;
+            const inv = parseFloat(r.Cola || r.Inventario || 0) || 0;
+            const op = parseInt(r.Personas || r.Operadores || r.Analistas || 1) || 1;
+
+            doc.elements.push({
+                id,
+                type: 'io_process',
+                x: laneInfo.nextX,
+                y: laneInfo.y + 24,
+                w: 165,
+                h: 68,
+                title: String(name),
+                bg: '#3b82f6',
+                textColor: '#ffffff',
+                ct,
+                va,
+                nva: Math.max(0, ct - va),
+                inv,
+                operators: op,
+                validPct: '100%',
+                showData: true,
+                z: 20
+            });
+
+            if (prevId) {
+                doc.connections.push({ id: uid('c'), from: prevId, to: id, type: 'orthogonal', label: '', color: 'default' });
+            }
+            prevId = id;
+            laneInfo.nextX += 225;
+        });
+
+        renderAll();
+        saveToStorage();
+        updateSaveState('Swimlanes generados desde Excel');
+    };
+    reader.readAsArrayBuffer(file);
+};
+
+// Exportar JSON
+document.getElementById('save').onclick = () => {
+    const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Swimlane_Studio_${appState.current}.json`;
+    a.click();
+};
+
+// Importar JSON
+document.getElementById('json').onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+        try {
+            const parsed = JSON.parse(ev.target.result);
+            if (parsed.actual && parsed.futuro) {
+                appState = parsed;
+                syncParamsToInputs();
+                renderAll();
+                saveToStorage();
+                updateSaveState('Proyecto importado');
+            } else {
+                await showAppDialog({ title: 'Formato inválido', message: 'El archivo JSON no corresponde a un proyecto de Swimlane Flow Studio.' });
+            }
+        } catch {
+            await showAppDialog({ title: 'Error de lectura', message: 'No se pudo leer el archivo JSON seleccionado.' });
+        }
+    };
+    reader.readAsText(file);
+};
+
+// Exportar PDF
+document.getElementById('pdf').onclick = () => {
+    selectedNodeId = null;
+    selectedConnId = null;
+    renderAll();
+    const element = document.getElementById('export');
+    html2pdf().set({
+        margin: 5,
+        filename: `Swimlane_${appState.current}.pdf`,
+        image: { type: 'jpeg', quality: 0.96 },
+        html2canvas: { scale: 1.5, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a3', orientation: 'landscape' }
+    }).from(element).save();
+};
+
+// Subir imagen
+document.getElementById('image').onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        pushHistory();
+        const el = { id: uid('img'), type: 'image', x: 260, y: 180, w: 180, h: 130, src: ev.target.result, z: 20 };
+        getDoc().elements.push(el);
+        renderAll();
+        saveToStorage();
+    };
+    reader.readAsDataURL(file);
+};
+
+// Limpiar lienzo
+document.getElementById('clear').onclick = async () => {
+    const ok = await showAppDialog({
+        title: 'Limpiar Lienzo',
+        message: '¿Deseas eliminar todos los carriles y figuras de esta vista?',
+        mode: 'confirm'
+    });
+    if (!ok) return;
+    pushHistory();
+    getDoc().elements = [];
+    getDoc().connections = [];
+    selectedNodeId = null;
+    selectedConnId = null;
+    renderAll();
+    saveToStorage();
+    updateSaveState('Lienzo limpio');
+};
+
+document.getElementById('btn-template').onclick = () => loadPostventaTemplate(true);
+document.getElementById('undo').onclick = undo;
+document.getElementById('redo').onclick = redo;
+
+// Filtro buscador de formas
+document.getElementById('shape-search').addEventListener('input', (e) => {
+    const q = e.target.value.toLowerCase().trim();
+    document.querySelectorAll('.symbol').forEach(sym => {
+        const text = (sym.textContent + ' ' + (sym.dataset.label || '')).toLowerCase();
+        sym.style.display = text.includes(q) ? 'flex' : 'none';
+    });
+});
+
+// Sincronización de parámetros globales
+['demand', 'hours', 'shifts', 'breaks'].forEach(key => {
+    document.getElementById(key).addEventListener('input', (e) => {
+        getDoc().params[key] = parseFloat(e.target.value) || 0;
+        recalculateAnalytics();
+        saveToStorage();
+    });
+});
+document.getElementById('signature').addEventListener('input', (e) => {
+    getDoc().signature = e.target.value;
+    saveToStorage();
+});
+
+function syncParamsToInputs() {
+    const doc = getDoc();
+    document.getElementById('demand').value = doc.params.demand;
+    document.getElementById('hours').value = doc.params.hours;
+    document.getElementById('shifts').value = doc.params.shifts;
+    document.getElementById('breaks').value = doc.params.breaks;
+    document.getElementById('signature').value = doc.signature || '';
+}
+
+// Atajos de teclado
+window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
+    if (e.key === 'Escape') { selectedNodeId = null; selectedConnId = null; setTool('select'); renderAll(); }
+});
+
+function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function hexToRgba(hex, alpha) {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return hex;
+    const r = parseInt(clean.substring(0, 2), 16);
+    const g = parseInt(clean.substring(2, 4), 16);
+    const b = parseInt(clean.substring(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function updateSaveState(msg) {
+    document.getElementById('save-state').textContent = '● ' + msg;
+}
+
+function renderAll() {
+    renderNodes();
+    renderConnections();
+    recalculateAnalytics();
+}
+
+// Arranque: recupera sesión guardada o carga plantilla inicial
+if (loadFromStorage()) {
+    syncParamsToInputs();
+    renderAll();
+    updateSaveState('Sesión recuperada');
+} else {
+    loadPostventaTemplate(false);
+}
+</script>
+</body>
+</html>
+```
